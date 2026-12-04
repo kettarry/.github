@@ -51,13 +51,23 @@ for feature in vulnerability-alerts automated-security-fixes private-vulnerabili
   api --method PUT "$repo/$feature" --silent
 done
 api --method PATCH "$repo" --input - --silent <<'JSON'
-{"security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}
+{
+  "delete_branch_on_merge": true,
+  "security_and_analysis": {
+    "secret_scanning": {"status": "enabled"},
+    "secret_scanning_push_protection": {"status": "enabled"}
+  }
+}
 JSON
 
 api "$repo/vulnerability-alerts" --silent
 api "$repo/automated-security-fixes" | jq -e '.enabled == true and .paused != true' >/dev/null
 api "$repo/private-vulnerability-reporting" | jq -e '.enabled == true' >/dev/null
-api "$repo" | jq -e '.security_and_analysis | .secret_scanning.status == "enabled" and .secret_scanning_push_protection.status == "enabled"' >/dev/null
+api "$repo" | jq -e '
+  .delete_branch_on_merge == true and
+  .security_and_analysis.secret_scanning.status == "enabled" and
+  .security_and_analysis.secret_scanning_push_protection.status == "enabled"
+' >/dev/null
 
 state=$(api "$repo/code-scanning/default-setup" | jq -er '.state')
 case "$state" in

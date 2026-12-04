@@ -12,7 +12,7 @@ cd kettarry-defaults
 ./scripts/new-repo --public my-project
 ```
 
-Команда создаёт **публичный** репозиторий из [repository-template](https://github.com/kettarry/repository-template), применяет защиту `main`, включает Dependabot alerts и security updates, приватные сообщения об уязвимостях, secret scanning с push protection и CodeQL default setup. Результаты первого анализа CodeQL появляются в **Security → Code scanning** после выполнения GitHub Actions.
+Команда создаёт **публичный** репозиторий из [repository-template](https://github.com/kettarry/repository-template), применяет защиту `main`, включает Dependabot alerts и security updates, приватные сообщения об уязвимостях, secret scanning с push protection и CodeQL default setup. GitHub автоматически удаляет исходную ветку проекта после слияния PR, если правила защиты разрешают её удаление. Результаты первого анализа CodeQL появляются в **Security → Code scanning** после выполнения GitHub Actions.
 
 После прерывания выполните `./scripts/new-repo --resume my-project`. Режим продолжения проверяет происхождение репозитория перед настройкой. Он также подходит для публичного репозитория, созданного кнопкой **Use this template** из того же шаблона.
 
