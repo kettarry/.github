@@ -1,0 +1,11 @@
+name: Project CI
+description: Validate GitHub workflows, scan Git history for secrets and run project checks.
+runs:
+  using: composite
+  steps:
+    - name: Validate workflows and scan Git history
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/check.sh"
+    - name: Run project checks
+      shell: bash
+      run: make ci

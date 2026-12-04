@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Apply the shared protection to one explicitly named public kettarry repository.
+set -euo pipefail
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { fail "Usage: sync-main NAME | sync-main --update RULESET_ID NAME"; }
+confirmed_id=
+if [[ $# == 3 && $1 == --update && $2 =~ ^[1-9][0-9]*$ ]]; then
+  confirmed_id=$2
+  shift 2
+fi
+[[ $# == 1 ]] || usage
+name=$1
+[[ $name == .github || $name =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$ ]] || usage
+[[ $name != *.git ]] || usage
+full_name=kettarry/$name
+repo=repos/$full_name
+spec_file="$(cd "$(dirname "$0")" && pwd)/main-ruleset.json"
+
+command -v gh >/dev/null || fail "GitHub CLI (gh) is required."
+command -v jq >/dev/null || fail "jq is required."
+api() { gh api --hostname github.com "$@"; }
+
+identity=$(api "$repo")
+# Exact name also rejects redirects and prevents case variations bypassing project overrides.
+jq -e --arg name "$full_name" '
+  .full_name == $name and .visibility == "public" and .default_branch == "main" and .archived == false
+' <<< "$identity" >/dev/null || fail "Refusing to configure $full_name: check the repository name, visibility, archive status and default branch."
+
+spec=$(jq -c --arg name "$name" '
+  if $name == "phonoteka" then
+    (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |=
+      (.[0] as $check | ["Go", "Git history", "Go vulnerabilities"] | map(. as $context | $check + {context: $context}))
+  else . end
+' "$spec_file")
+ruleset_name=$(jq -er '.name' <<< "$spec")
+required=$(jq -ce '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks' <<< "$spec")
+
+# GitHub may add default fields or reorder rules/checks. Compare declared fields,
+# including empty bypass lists, while ignoring server-generated keys.
+matches_spec() {
+  jq -e --argjson wanted "$spec" '
+    def ordered:
+      .rules |= sort_by(.type) |
+      (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= sort_by(.context);
+    ordered as $actual | ($wanted | ordered) as $spec |
+    all($spec | paths(type != "object"); . as $p |
+      ($spec | getpath($p)) as $v | ($actual | getpath($p)) as $a |
+      if ($v | type) == "array" then ($a | type) == "array" and ($v | length) == ($a | length)
+      else $v == $a end)
+  ' >/dev/null
+}
+
+# A repository can have up to 75 rulesets. Never change other names or inherited rulesets.
+rulesets=$(api "$repo/rulesets?includes_parents=false&per_page=100")
+ids=$(jq -c --arg name "$ruleset_name" '[.[] | select(.name == $name) | .id]' <<< "$rulesets")
+count=$(jq length <<< "$ids")
+case "$count" in
+  0) [[ -z $confirmed_id ]] || fail "Ruleset $confirmed_id was not found in $full_name." ;;
+  1)
+    id=$(jq -r '.[0]' <<< "$ids")
+    [[ -z $confirmed_id || $confirmed_id == "$id" ]] || fail "Wrong ruleset ID for $full_name (found $id)."
+    rule=$(api "$repo/rulesets/$id")
+    if ! matches_spec <<< "$rule" && [[ -z $confirmed_id ]]; then
+      fail "Review https://github.com/$full_name/settings/rules/$id and $spec_file. To replace that ruleset: sync-main --update $id $name"
+    fi
+    ;;
+  *) fail "Multiple '$ruleset_name' rulesets in $full_name. Inspect the repository settings." ;;
+esac
+
+main_sha() { api "$repo/git/ref/heads/main" | jq -er '.object.sha'; }
+retry="Fix or rerun CI, then retry sync-main ${confirmed_id:+--update $confirmed_id }$name."
+for ((attempt=1; attempt<=61; attempt++)); do
+  sha=$(main_sha)
+  checks=$(api --paginate "$repo/commits/$sha/check-runs?per_page=100&filter=latest" |
+    jq -sc --arg sha "$sha" --argjson required "$required" '
+      [.[].check_runs[] | select(.head_sha == $sha)] as $runs |
+      $required | map(. as $need |
+        [$runs[] | select(.name == $need.context and .app.id == $need.integration_id)] |
+        max_by(.id) |
+        {name: $need.context, status: (.status // "missing"), conclusion})
+    ')
+  failed=$(jq -r '[.[] | select(.status == "completed" and .conclusion != "success") |
+    "\(.name) (\(.conclusion))"] | join(", ")' <<< "$checks")
+  pending=$(jq -r '[.[] | select(.status != "completed") | .name] | join(", ")' <<< "$checks")
+
+  # A newer commit may have landed while GitHub was returning the check pages.
+  if [[ $(main_sha) == "$sha" ]]; then
+    [[ -z $failed ]] || fail "CI failed on $full_name main@$sha: $failed. $retry"
+    [[ -n $pending ]] || break
+  fi
+  [[ $attempt != 61 ]] || fail "Timed out waiting for successful CI on $full_name main@$sha. Pending: $pending. $retry"
+  sleep 10
+done
+
+if [[ $count == 0 ]]; then
+  rule=$(api --method POST "$repo/rulesets" --input - <<< "$spec")
+elif ! matches_spec <<< "$rule"; then
+  rule=$(api --method PUT "$repo/rulesets/$id" --input - <<< "$spec")
+fi
+matches_spec <<< "$rule" || fail "GitHub returned an unexpected ruleset for $full_name."
+printf 'Verified %s on %s.\n' "$ruleset_name" "$full_name"
