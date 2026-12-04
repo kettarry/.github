@@ -80,10 +80,21 @@ esac
 
 for ((attempt=1; attempt<=30; attempt++)); do
   state=$(api "$repo/code-scanning/default-setup" | jq -er '.state')
-  if [[ $state == configured ]]; then
-    printf 'Configured https://github.com/%s (protected main, security features and CodeQL default setup).\n' "$full_name"
-    exit 0
-  fi
+  [[ $state != configured ]] || break
   [[ $attempt == 30 ]] || sleep 5
 done
-fail "CodeQL setup has not finished. Retry with: new-repo --resume $name"
+[[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: new-repo --resume $name"
+
+# Older template snapshots may still restrict this workflow to named repositories.
+workflow=merge-shared-ci.yml
+policy=$(api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/workflows/$workflow?ref=main") ||
+  fail "Cannot read $workflow on main. Check access and the template files, then retry new-repo --resume $name."
+[[ $policy == *vars.SHARED_CI_AUTOMERGE* ]] ||
+  fail "Update $workflow from $template, then retry new-repo --resume $name."
+api "$repo/actions/workflows/$workflow" | jq -e '.state == "active"' >/dev/null ||
+  fail "Check that $workflow is active, then retry new-repo --resume $name."
+
+api --method PATCH "$repo" -F allow_auto_merge=true | jq -e '.allow_auto_merge == true' >/dev/null
+gh variable set SHARED_CI_AUTOMERGE --repo "github.com/$full_name" --body true
+api "$repo/actions/variables/SHARED_CI_AUTOMERGE" | jq -e '.value == "true"' >/dev/null
+printf 'Configured https://github.com/%s (protected main, security features, CodeQL and shared CI auto-merge).\n' "$full_name"
