@@ -3,7 +3,7 @@
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { fail "Usage: sync-main NAME | sync-main --update RULESET_ID NAME"; }
+usage() { fail "Usage: sync-main NAME | sync-main --update RULESET_ID NAME | sync-main --check-spec"; }
 confirmed_id=
 if [[ $# == 3 && $1 == --update && $2 =~ ^[1-9][0-9]*$ ]]; then
   confirmed_id=$2
@@ -11,11 +11,19 @@ if [[ $# == 3 && $1 == --update && $2 =~ ^[1-9][0-9]*$ ]]; then
 fi
 [[ $# == 1 ]] || usage
 name=$1
+spec_file="$(cd "$(dirname "$0")" && pwd)/main-ruleset.json"
+if command -v cygpath >/dev/null; then
+  spec_file=$(cygpath -w "$spec_file")
+fi
+if [[ $name == --check-spec && -z $confirmed_id ]]; then
+  printf '%s\n' "$spec_file"
+  exec jq -e '.name and .enforcement == "active" and (.rules | length > 0)' "$spec_file"
+fi
+
 [[ $name == .github || $name =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$ ]] || usage
 [[ $name != *.git ]] || usage
 full_name=kettarry/$name
 repo=repos/$full_name
-spec_file="$(cd "$(dirname "$0")" && pwd)/main-ruleset.json"
 
 command -v gh >/dev/null || fail "GitHub CLI (gh) is required."
 command -v jq >/dev/null || fail "jq is required."
