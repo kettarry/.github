@@ -1,10 +1,18 @@
-# Общие настройки репозиториев kettarry
+# Repository defaults for kettarry
 
-Политика безопасности и шаблоны issues и pull requests доступны всем репозиториям владельца, у которых нет своего файла соответствующего типа. Чтобы изменить инструкцию для отдельного проекта, добавьте локальный файл в его репозиторий.
+![Repository defaults for kettarry](docs/media/banner.svg)
 
-## Создание репозитория
+**English** · [Русский](README.ru.md) | [Create a repository](#create-a-repository) · [Branch protection](#protect-main) · [CI](#ci) · [Template](https://github.com/kettarry/repository-template)
 
-Для нового публичного проекта понадобятся GitHub CLI, jq и учётная запись с правом создавать и администрировать репозитории `kettarry`. Выполните в терминале, подставив имя проекта вместо `my-project`:
+Create a public repository under `kettarry` with CI and branch protection. Existing projects can inherit the [security policy](SECURITY.md), [issue templates](.github/ISSUE_TEMPLATE/) and [PR template](.github/PULL_REQUEST_TEMPLATE.md). A project-specific file takes precedence.
+
+Use English for public documentation, issues, PRs, commit messages and release notes. Link the Russian translation from `README.md` and back from `README.ru.md`.
+
+<a name="создание-репозитория"></a>
+
+## Create a repository
+
+You need GitHub CLI, `jq` and permission to create and administer repositories under `kettarry`. Replace `my-project` with the repository name. **This command creates a public repository.**
 
 ```sh
 gh repo clone kettarry/.github kettarry-defaults
@@ -12,20 +20,24 @@ cd kettarry-defaults
 ./scripts/new-repo --public my-project
 ```
 
-Команда создаёт **публичный** репозиторий из [repository-template](https://github.com/kettarry/repository-template), применяет защиту `main`, включает Dependabot alerts и security updates, приватные сообщения об уязвимостях, secret scanning с push protection и CodeQL default setup. GitHub автоматически удаляет исходную ветку проекта после слияния PR, если правила защиты разрешают её удаление. Результаты первого анализа CodeQL появляются в **Security → Code scanning** после выполнения GitHub Actions.
+The script starts from [repository-template](https://github.com/kettarry/repository-template) and protects `main`. It enables Dependabot alerts and security updates, private vulnerability reporting, secret scanning with push protection and CodeQL default setup. After GitHub Actions finishes, see **Security → Code scanning** for results. GitHub deletes merged branches when protection rules permit it.
 
-После прерывания выполните `./scripts/new-repo --resume my-project`. Режим продолжения проверяет происхождение репозитория перед настройкой. Он также подходит для публичного репозитория, созданного кнопкой **Use this template** из того же шаблона.
+If setup stops, run `./scripts/new-repo --resume my-project`. This also works for public repositories created with **Use this template** from the same template. The script checks the repository’s origin before it applies settings. **New repository** alone does not configure CI or branch protection.
 
-Для приватного проекта можно скопировать файлы кнопкой **Use this template** и выбрать **Private**. Доступность защиты ветки и функций анализа зависит от плана и типа владельца. [Возможности CodeQL](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning) · [Доступность rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+For a **private** project, choose **Use this template → Private** instead. This copies files, not settings. Plan and account type determine access to [CodeQL](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning) and [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
 
-## Защита main
+<a name="защита-main"></a>
 
-Общие правила хранятся в [main-ruleset.json](scripts/main-ruleset.json). Изменения проходят через pull request. Перед слиянием ветка должна быть актуальна, обсуждения закрыты, обязательные проверки GitHub Actions успешны. Удаление `main` и force push запрещены. Владелец может слить свой PR без второго участника. Список обхода пуст.
+## Protect main
 
-У новых проектов обязательная проверка называется `CI gate`. У `phonoteka` ту же роль выполняют три существующие проверки — `Go`, `Git history` и `Go vulnerabilities`.
+The [shared ruleset](scripts/main-ruleset.json) requires a pull request, an up-to-date branch, resolved conversations and successful required checks. It blocks force pushes and deletion of `main`. The owner can merge without a second reviewer. The bypass list is empty.
 
-GitHub применяет ruleset отдельно в каждом репозитории личного аккаунта. Для публичного проекта используйте `./scripts/sync-main ИМЯ` из этой рабочей копии. При расхождении скрипт покажет ссылку на правило. После сверки примените общую версию командой `./scripts/sync-main --update ID ИМЯ` для каждого нужного репозитория. Создание пустого проекта через обычную кнопку **New repository** пропускает настройку CI и ruleset.
+New projects require `CI gate`. Phonoteka requires `Go`, `Git history` and `Go vulnerabilities` instead.
+
+GitHub applies rules per repository. For a public project, run `./scripts/sync-main NAME` from this checkout. **This can create a ruleset.** If the rules differ, the script prints a link. Review the differences before you run `./scripts/sync-main --update ID NAME` for each selected project.
 
 ## CI
 
-В шаблоне workflow проверяет pull requests и изменения в `main` на Linux. Он вызывает общую [проверку CI](actions/ci/action.yml), закреплённую по SHA коммита. Она проверяет синтаксис workflows с actionlint, сканирует историю Git с Gitleaks и запускает `make ci`. Добавьте сборку и тесты проекта в эту цель. Dependabot предлагает обновления ссылок на GitHub Actions в отдельных PR. Команда `new-repo` включает автоматическое слияние patch- и minor-обновлений общего CI после успешных проверок. Major-обновления, смешанные PR и обновления других зависимостей сливаются вручную.
+The template runs a [shared action](actions/ci/action.yml) on Linux for PRs and pushes to `main`. The workflow pins the action to a commit SHA. It runs actionlint, scans Git history with Gitleaks and calls `make ci`. Add your build and tests to that target.
+
+Dependabot opens PRs for GitHub Actions updates. With `new-repo`, only a single patch or minor update to shared CI can merge automatically after checks pass. Major updates, mixed PRs and other dependencies need a manual merge.
