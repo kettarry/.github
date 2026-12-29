@@ -1,3 +1,3 @@
-## Что изменилось и зачем
+## What changed and why
 
-## Как проверено
+## How it was tested
