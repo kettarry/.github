@@ -1,10 +1,10 @@
 ---
-name: Ошибка
-about: Описать проблему в работе проекта
+name: Bug report
+about: Report a problem with the project
 ---
 
-**Версия и окружение**
+**Version and environment**
 
-**Шаги для повторения**
+**Steps to reproduce**
 
-**Ожидаемый и фактический результат**
+**Expected and actual results**

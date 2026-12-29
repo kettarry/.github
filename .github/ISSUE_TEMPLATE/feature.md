@@ -1,8 +1,8 @@
 ---
-name: Предложение
-about: Предложить изменение в проекте
+name: Feature request
+about: Suggest a change to the project
 ---
 
-**Какую задачу нужно решить?**
+**What problem are you trying to solve?**
 
-**Какого результата вы ожидаете?**
+**What outcome would you like?**
