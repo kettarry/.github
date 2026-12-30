@@ -21,7 +21,20 @@ command -v jq >/dev/null || fail "jq is required."
 [[ -x $script_dir/sync-main && -r $script_dir/main-ruleset.json ]] || fail "Keep new-repo, sync-main and main-ruleset.json together."
 api() { gh api --hostname github.com "$@"; }
 
+bash "$script_dir/check-merge-policy"
+settings=$(<"$script_dir/merge-settings.json")
+owner_spec=$(<"$script_dir/owner-merge.json")
+# A template copy must not silently lose ownership or reinstall the legacy bot.
+check_files() {
+  local target=$1 owners
+  owners=$(api -H 'Accept: application/vnd.github.raw+json' "$target/contents/.github/CODEOWNERS?ref=main") || fail "Missing .github/CODEOWNERS on $target/main."
+  [[ ${owners%$'\r'} == '* @kettarry' ]] || fail "Review CODEOWNERS on $target/main before continuing."
+  api "$target/contents/.github/workflows?ref=main" | jq -e 'all(.[]; .name != "merge-shared-ci.yml")' >/dev/null ||
+    fail "Remove the legacy merge-shared-ci.yml on $target/main via PR before continuing."
+}
+
 if [[ $mode == --public ]]; then
+  check_files "repos/$template"
   # The generate endpoint rejects an existing name. Never switch to resume implicitly.
   api --method POST "repos/$template/generate" -f owner="$owner" -f name="$name" -F private=false --silent
 fi
@@ -39,6 +52,9 @@ for ((attempt=1; attempt<=20; attempt++)); do
   sleep 3
 done
 
+check_files "$repo"
+api --method PATCH "$repo" --input - --silent <<< "$settings"
+
 # Template generation may create the first commit without starting a push workflow.
 sha=$(api "$repo/git/ref/heads/main" | jq -er '.object.sha')
 runs=$(api "$repo/actions/workflows/ci.yml/runs?branch=main&head_sha=$sha&per_page=1")
@@ -52,7 +68,6 @@ for feature in vulnerability-alerts automated-security-fixes private-vulnerabili
 done
 api --method PATCH "$repo" --input - --silent <<'JSON'
 {
-  "delete_branch_on_merge": true,
   "security_and_analysis": {
     "secret_scanning": {"status": "enabled"},
     "secret_scanning_push_protection": {"status": "enabled"}
@@ -63,8 +78,8 @@ JSON
 api "$repo/vulnerability-alerts" --silent
 api "$repo/automated-security-fixes" | jq -e '.enabled == true and .paused != true' >/dev/null
 api "$repo/private-vulnerability-reporting" | jq -e '.enabled == true' >/dev/null
-api "$repo" | jq -e '
-  .delete_branch_on_merge == true and
+api "$repo" | jq -e --argjson settings "$settings" '
+  contains($settings) and
   .security_and_analysis.secret_scanning.status == "enabled" and
   .security_and_analysis.secret_scanning_push_protection.status == "enabled"
 ' >/dev/null
@@ -85,16 +100,16 @@ for ((attempt=1; attempt<=30; attempt++)); do
 done
 [[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: new-repo --resume $name"
 
-# Older template snapshots may still restrict this workflow to named repositories.
-workflow=merge-shared-ci.yml
-policy=$(api -H 'Accept: application/vnd.github.raw+json' "$repo/contents/.github/workflows/$workflow?ref=main") ||
-  fail "Cannot read $workflow on main. Check access and the template files, then retry new-repo --resume $name."
-[[ $policy == *vars.SHARED_CI_AUTOMERGE* ]] ||
-  fail "Update $workflow from $template, then retry new-repo --resume $name."
-api "$repo/actions/workflows/$workflow" | jq -e '.state == "active"' >/dev/null ||
-  fail "Check that $workflow is active, then retry new-repo --resume $name."
-
-api --method PATCH "$repo" -F allow_auto_merge=true | jq -e '.allow_auto_merge == true' >/dev/null
-gh variable set SHARED_CI_AUTOMERGE --repo "github.com/$full_name" --body true
-api "$repo/actions/variables/SHARED_CI_AUTOMERGE" | jq -e '.value == "true"' >/dev/null
-printf 'Configured https://github.com/%s (protected main, security features, CodeQL and shared CI auto-merge).\n' "$full_name"
+# Only the owner can update main via PR. This grant never applies to the CI ruleset.
+rule_name=$(jq -er .name <<< "$owner_spec")
+ids=$(api "$repo/rulesets?includes_parents=false&per_page=100" |
+  jq -c --arg name "$rule_name" '[.[] | select(.name == $name) | .id]')
+case $(jq length <<< "$ids") in
+  0) id=$(api --method POST "$repo/rulesets" --input - <<< "$owner_spec" | jq -er .id) ;;
+  1) id=$(jq -er '.[0]' <<< "$ids") ;;
+  *) fail "Multiple $rule_name rulesets on $full_name. Inspect the repository settings." ;;
+esac
+api "$repo/rulesets/$id" | jq -e --argjson spec "$owner_spec" '
+  {name,target,enforcement,conditions,rules,bypass_actors} == $spec
+' >/dev/null || fail "Review https://github.com/$full_name/settings/rules/$id. Owner policy mismatch."
+printf 'Configured https://github.com/%s (protected main, owner-only squash, security features and CodeQL).\n' "$full_name"

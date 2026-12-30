@@ -1,0 +1,25 @@
+{
+  "name": "kettarry-owner-merge",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/main"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "update"
+    }
+  ],
+  "bypass_actors": [
+    {
+      "actor_id": 364132156,
+      "actor_type": "User",
+      "bypass_mode": "pull_request"
+    }
+  ]
+}
