@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "$sandbox/calls"
+[[ $1 == api && $2 == --hostname && $3 == github.com ]]
+shift 3
+case "$*" in
+  graphql*)
+    protection=null
+    [[ ${scenario:-} != classic ]] || protection='{"id":"legacy"}'
+    jq -cn --argjson p "$protection" '{data:{repository:{defaultBranchRef:{name:"main",target:{oid:"abc"},branchProtectionRule:$p}}}}' ;;
+  user) if [[ ${scenario:-} == free ]]; then echo '{"login":"kettarry","id":364132156,"plan":{"name":"free"}}'; exit; fi
+    echo '{"login":"kettarry","id":364132156,"plan":{"name":"pro"}}' ;;
+  *contents/.github/CODEOWNERS*) echo '* @kettarry' ;;
+  *contents/.github/workflows*) echo '[{"name":"ci.yml"}]' ;;
+  --method\ POST*generate*) : ;;
+  --method\ POST*/rulesets\ *)
+    body=$(cat); id=$(jq -r '.name' <<< "$body")
+    echo "$id" >> "$sandbox/created"
+    case $id in kettarry-managed-main) n=1;; kettarry-owner-merge) n=2;; kettarry-release-tags) n=3;; *) exit 2;; esac
+    jq --argjson n "$n" '. + {id:$n}' <<< "$body" > "$sandbox/$n.json"
+    cat "$sandbox/$n.json" ;;
+  --method\ POST*/dispatches*) touch "$sandbox/dispatch" ;;
+  --method\ PATCH*code-scanning*state=configured*) touch "$sandbox/codeql" ;;
+  --method\ PATCH*) cat >> "$sandbox/calls" ;;
+  --method\ PUT*/*) case $3 in
+    */vulnerability-alerts|*/automated-security-fixes|*/immutable-releases|*/private-vulnerability-reporting) : ;;
+    *) exit 2;; esac ;;
+  repos/kettarry/sample)
+    jq -c --arg vis "$test_visibility" '. + {full_name:"kettarry/sample",template_repository:{full_name:"kettarry/repository-template"},visibility:$vis,default_branch:"main",archived:false,fork:false,security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' scripts/merge-settings.json ;;
+  */git/ref/heads/main*) echo '{"object":{"sha":"abc"}}' ;;
+  */commits/abc) if [[ ${scenario:-} == old ]]; then echo '{"parents":[{}]}'; else echo '{"parents":[]}'; fi ;;
+  */branches/main) echo '{"protected":false}' ;;
+  */actions/workflows/*) if [[ -f $sandbox/dispatch ]]; then echo '{"total_count":1}'; else echo '{"total_count":0}'; fi ;;
+  */rulesets/*)
+    if [[ ${scenario:-} == late-conflict && $1 == */1 && $(grep -c '/rulesets/1$' "$sandbox/calls") == 3 ]]; then
+      : > "$sandbox/late-conflict"
+      scenario=incompatible
+    fi
+    if [[ ${scenario:-} == incompatible && $1 == */1 ]]; then
+      jq '(.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods)=["merge"]' < "$sandbox/1.json"
+    else cat "$sandbox/${1##*/}.json"; fi ;;
+  */rulesets\?*) if [[ ${scenario:-} == custom ]]; then echo '[{"name":"custom","id":42}]'; elif [[ -f $sandbox/created ]]; then cat "$sandbox"/*.json | jq -s .; else echo '[]'; fi ;;
+  */check-runs*) echo '{"check_runs":[{"id":1,"app":{"id":15368},"head_sha":"abc","status":"completed","conclusion":"success","name":"CI gate"}]}' ;;
+  */vulnerability-alerts*) : ;;
+  */immutable-releases|*/automated-security-fixes|*/private-vulnerability-reporting) echo '{"enabled":true}' ;;
+  */code-scanning/default-setup) if [[ -f $sandbox/codeql ]]; then echo '{"state":"configured"}'; else echo '{"state":"not-configured"}'; fi ;;
+  *) echo "unexpected gh args: $*" >&2; exit 2 ;;
+esac

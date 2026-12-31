@@ -12,3 +12,7 @@ jq -e '.enforcement == "active" and .target == "branch" and
   .conditions == {ref_name:{include:["refs/heads/main"],exclude:[]}} and
   .bypass_actors == [] and ([.rules[].type] | index("required_status_checks") != null and index("pull_request") != null)' scripts/main-ruleset.json >/dev/null
 jq -e '. == {allow_merge_commit:false,allow_squash_merge:true,allow_rebase_merge:false,delete_branch_on_merge:true,allow_auto_merge:false}' scripts/merge-settings.json >/dev/null
+jq -e '.name == "kettarry-release-tags" and .target == "tag" and .enforcement == "active" and
+  .conditions == {ref_name:{include:["refs/tags/v*"],exclude:[]}} and
+  (.rules | sort_by(.type)) == [{type:"deletion"},{type:"update"}] and
+  .bypass_actors == []' scripts/release-tags.json >/dev/null

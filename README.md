@@ -6,7 +6,7 @@
 
 **English** · [Русский](README.ru.md) | [Create a repository](#create-a-repository) · [Branch protection](#protect-main) · [CI](#ci) · [Template](https://github.com/kettarry/repository-template)
 
-Create a public repository under `kettarry` with CI and branch protection. Existing projects can inherit the [security policy](SECURITY.md), [issue templates](.github/ISSUE_TEMPLATE/) and [PR template](.github/PULL_REQUEST_TEMPLATE.md). A project-specific file takes precedence.
+Create a public or private repository under `kettarry` with CI and branch protection. Existing projects can inherit the [security policy](SECURITY.md), [issue templates](.github/ISSUE_TEMPLATE/) and [PR template](.github/PULL_REQUEST_TEMPLATE.md). A project-specific file takes precedence.
 
 Use English for public documentation, issues, PRs, commit messages and release notes. Link the Russian translation from `README.md` and back from `README.ru.md`.
 
@@ -14,19 +14,23 @@ Use English for public documentation, issues, PRs, commit messages and release n
 
 ## Create a repository
 
-You need GitHub CLI, `jq` and permission to create and administer repositories under `kettarry`. Replace `my-project` with the repository name. **This command creates a public repository.**
+Use Bash, GitHub CLI and `jq` with the `kettarry` account. Clone the defaults once:
 
 ```sh
 gh repo clone kettarry/.github kettarry-defaults
 cd kettarry-defaults
-./scripts/new-repo --public my-project
 ```
 
-The script starts from [repository-template](https://github.com/kettarry/repository-template) and protects `main`. It enables Dependabot alerts and security updates, private vulnerability reporting, secret scanning with push protection and CodeQL default setup. After GitHub Actions finishes, see **Security → Code scanning** for results. GitHub deletes merged branches when protection rules permit it.
+Choose **one** command. There is no default visibility. Private setup requires GitHub Pro.
 
-If setup stops, run `./scripts/new-repo --resume my-project`. This also works for public repositories created with **Use this template** from the same template. The script checks the repository’s origin before it applies settings. **New repository** alone does not configure CI or branch protection.
+| Visibility | Create from [repository-template](https://github.com/kettarry/repository-template) | Resume setup |
+| --- | --- | --- |
+| Public | `./scripts/new-repo --public my-project` | `./scripts/new-repo --resume my-project` |
+| Private | `./scripts/new-repo --private my-project` | `./scripts/new-repo --resume-private my-project` |
 
-For a **private** project, choose **Use this template → Private** instead. This copies files, not settings. Plan and account type determine access to [CodeQL](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning) and [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
+Both modes check the owner, template, visibility and branch before configuration. Resume does not create a repository or change its visibility. It requires the initial template commit and no custom protection. Use it after an interrupted setup or **Use this template**, not to migrate unrelated projects.
+
+Both protect `main`, enable Dependabot alerts and security updates, and [block changes and deletion of `v*` tags](scripts/release-tags.json). Releases are immutable: attach all files to the draft before publishing. Public setup also enables private vulnerability reporting, secret scanning with push protection and CodeQL default setup. Check **Security → Code scanning** for the first results.
 
 <a name="защита-main"></a>
 
@@ -34,7 +38,7 @@ For a **private** project, choose **Use this template → Private** instead. Thi
 
 The [shared ruleset](scripts/main-ruleset.json) requires a pull request, an up-to-date branch, resolved conversations and successful required checks. It blocks force pushes and deletion of `main`. The owner can merge without a second reviewer. The bypass list is empty.
 
-A [separate rule](scripts/owner-merge.json) limits updates to `main` to `@kettarry` through pull requests. It grants no exception to CI. The template assigns every path to `@kettarry` in `.github/CODEOWNERS`. `new-repo` checks that file and sets [squash only, automatic branch deletion and no auto-merge](scripts/merge-settings.json). Both setup modes stop if the old `merge-shared-ci.yml` is still present. Remove it via PR before retrying.
+A [separate rule](scripts/owner-merge.json) limits updates to `main` to `@kettarry` through pull requests. It grants no exception to CI. The template assigns every path to `@kettarry` in `.github/CODEOWNERS`. `new-repo` checks that file and sets [squash only, automatic branch deletion and no auto-merge](scripts/merge-settings.json). Both setup modes stop if the old `merge-shared-ci.yml` is still present. Migrate existing projects separately via PR; do not resume onboarding after new commits.
 
 New projects require `CI gate`. Phonoteka requires `Go`, `Git history` and `Go vulnerabilities` instead.
 

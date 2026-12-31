@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
-# Create a public repository from kettarry/repository-template and protect main.
+# Create a public or private repository from kettarry/repository-template and protect main.
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { fail "Usage: new-repo --public NAME | new-repo --resume NAME"; }
+usage() { fail "Usage: new-repo (--public|--private|--resume|--resume-private) NAME"; }
 [[ $# == 2 ]] || usage
-case "$1" in --public|--resume) ;; *) usage ;; esac
+visibility=public
+private=false
+resume=--resume
+case "$1" in
+  --public|--resume) ;;
+  --private|--resume-private)
+    visibility=private
+    private=true
+    resume=--resume-private
+    ;;
+  *) usage ;;
+esac
 mode=$1
 name=$2
 [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$ && $name != *.git ]] || fail "Invalid repository name: $name"
@@ -30,42 +41,70 @@ check_files() {
   owners=$(api -H 'Accept: application/vnd.github.raw+json' "$target/contents/.github/CODEOWNERS?ref=main") || fail "Missing .github/CODEOWNERS on $target/main."
   [[ ${owners%$'\r'} == '* @kettarry' ]] || fail "Review CODEOWNERS on $target/main before continuing."
   api "$target/contents/.github/workflows?ref=main" | jq -e 'all(.[]; .name != "merge-shared-ci.yml")' >/dev/null ||
-    fail "Remove the legacy merge-shared-ci.yml on $target/main via PR before continuing."
+    fail "Legacy merge-shared-ci.yml on $target/main. Migrate existing projects separately via PR."
 }
 
-if [[ $mode == --public ]]; then
+api user | jq -e --arg owner "$owner" --argjson policy "$owner_spec" --arg visibility "$visibility" '
+  .login == $owner and .id == $policy.bypass_actors[0].actor_id and
+  ($visibility == "public" or .plan.name == "pro")' >/dev/null ||
+  fail "Verify the active GitHub account and private ruleset eligibility before setup."
+if [[ $mode != "$resume" ]]; then
   check_files "repos/$template"
   # The generate endpoint rejects an existing name. Never switch to resume implicitly.
-  api --method POST "repos/$template/generate" -f owner="$owner" -f name="$name" -F private=false --silent
+  api --method POST "repos/$template/generate" -f owner="$owner" -f name="$name" -F private="$private" --silent
 fi
 
 identity=$(api "$repo")
-jq -e --arg name "$full_name" --arg template "$template" '
+jq -e --arg name "$full_name" --arg template "$template" --arg vis "$visibility" '
   .full_name == $name and
   .template_repository.full_name == $template and
-  .visibility == "public" and .default_branch == "main" and .archived == false
+  .visibility == $vis and .fork == false and .default_branch == "main" and .archived == false
 ' <<< "$identity" >/dev/null || fail "Refusing to configure $full_name: repository identity, template, visibility or main branch did not match."
 
 for ((attempt=1; attempt<=20; attempt++)); do
   if api "$repo/git/ref/heads/main" --silent 2>/dev/null; then break; fi
-  [[ $attempt != 20 ]] || fail "main is not ready. Retry with: new-repo --resume $name"
+  [[ $attempt != 20 ]] || fail "main is not ready. Retry with: new-repo $resume $name"
   sleep 3
 done
 
 check_files "$repo"
+
+"$script_dir/sync-main" "--onboard-$visibility" "$name"
+
 api --method PATCH "$repo" --input - --silent <<< "$settings"
 
-# Template generation may create the first commit without starting a push workflow.
-sha=$(api "$repo/git/ref/heads/main" | jq -er '.object.sha')
-runs=$(api "$repo/actions/workflows/ci.yml/runs?branch=main&head_sha=$sha&per_page=1")
-if [[ $(jq -er '.total_count' <<< "$runs") == 0 ]]; then
-  api --method POST "$repo/actions/workflows/ci.yml/dispatches" -f ref=main --silent
-fi
-"$script_dir/sync-main" "$name" || fail "After resolving the CI or ruleset issue, run: new-repo --resume $name"
-
-for feature in vulnerability-alerts automated-security-fixes private-vulnerability-reporting; do
+# Refuse to overwrite an existing policy with a different shape.
+ensure_rule() {
+  local spec=$1 rule_name ids id
+  rule_name=$(jq -er .name <<< "$spec")
+  ids=$(api "$repo/rulesets?includes_parents=false&per_page=100" |
+    jq -c --arg name "$rule_name" '[.[] | select(.name == $name) | .id]')
+  case $(jq length <<< "$ids") in
+    0) id=$(api --method POST "$repo/rulesets" --input - <<< "$spec" | jq -er .id) ;;
+    1) id=$(jq -er '.[0]' <<< "$ids") ;;
+    *) fail "Multiple $rule_name rulesets on $full_name. Inspect the repository settings." ;;
+  esac
+  api "$repo/rulesets/$id" | jq -e --argjson spec "$spec" '
+    def normalized: {name,target,enforcement,conditions,rules:(.rules|sort_by(.type)),bypass_actors};
+    normalized == ($spec|normalized)
+  ' >/dev/null || fail "Review https://github.com/$full_name/settings/rules/$id. $rule_name mismatch."
+}
+ensure_rule "$owner_spec"
+ensure_rule "$(<"$script_dir/release-tags.json")"
+for feature in vulnerability-alerts automated-security-fixes immutable-releases; do
   api --method PUT "$repo/$feature" --silent
 done
+api "$repo/vulnerability-alerts" --silent
+api "$repo/automated-security-fixes" | jq -e '.enabled == true and .paused != true' >/dev/null
+api "$repo/immutable-releases" | jq -e '.enabled == true' >/dev/null
+api "$repo" | jq -e --argjson settings "$settings" 'contains($settings)' >/dev/null
+if [[ $visibility == private ]]; then
+  printf 'Configured private repository https://github.com/%s (protected main, tags, releases and Dependabot).\n' "$full_name"
+  exit 0
+fi
+
+# Public-only features are not included for private repositories on Pro.
+api --method PUT "$repo/private-vulnerability-reporting" --silent
 api --method PATCH "$repo" --input - --silent <<'JSON'
 {
   "security_and_analysis": {
@@ -75,8 +114,6 @@ api --method PATCH "$repo" --input - --silent <<'JSON'
 }
 JSON
 
-api "$repo/vulnerability-alerts" --silent
-api "$repo/automated-security-fixes" | jq -e '.enabled == true and .paused != true' >/dev/null
 api "$repo/private-vulnerability-reporting" | jq -e '.enabled == true' >/dev/null
 api "$repo" | jq -e --argjson settings "$settings" '
   contains($settings) and
@@ -98,18 +135,6 @@ for ((attempt=1; attempt<=30; attempt++)); do
   [[ $state != configured ]] || break
   [[ $attempt == 30 ]] || sleep 5
 done
-[[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: new-repo --resume $name"
+[[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: new-repo $resume $name"
 
-# Only the owner can update main via PR. This grant never applies to the CI ruleset.
-rule_name=$(jq -er .name <<< "$owner_spec")
-ids=$(api "$repo/rulesets?includes_parents=false&per_page=100" |
-  jq -c --arg name "$rule_name" '[.[] | select(.name == $name) | .id]')
-case $(jq length <<< "$ids") in
-  0) id=$(api --method POST "$repo/rulesets" --input - <<< "$owner_spec" | jq -er .id) ;;
-  1) id=$(jq -er '.[0]' <<< "$ids") ;;
-  *) fail "Multiple $rule_name rulesets on $full_name. Inspect the repository settings." ;;
-esac
-api "$repo/rulesets/$id" | jq -e --argjson spec "$owner_spec" '
-  {name,target,enforcement,conditions,rules,bypass_actors} == $spec
-' >/dev/null || fail "Review https://github.com/$full_name/settings/rules/$id. Owner policy mismatch."
 printf 'Configured https://github.com/%s (protected main, owner-only squash, security features and CodeQL).\n' "$full_name"

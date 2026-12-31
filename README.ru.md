@@ -12,25 +12,29 @@
 
 ## Создание репозитория
 
-**Команда создаёт публичный репозиторий.** Для нового проекта понадобятся GitHub CLI, jq и учётная запись с правом создавать и администрировать репозитории `kettarry`. Выполните в терминале, подставив имя проекта вместо `my-project`:
+Нужны Bash, GitHub CLI, `jq` и учётная запись `kettarry`. Сначала скачайте общие настройки:
 
 ```sh
 gh repo clone kettarry/.github kettarry-defaults
 cd kettarry-defaults
-./scripts/new-repo --public my-project
 ```
 
-Команда создаёт **публичный** репозиторий из [repository-template](https://github.com/kettarry/repository-template), применяет защиту `main`, включает Dependabot alerts и security updates, приватные сообщения об уязвимостях, secret scanning с push protection и CodeQL default setup. GitHub автоматически удаляет исходную ветку проекта после слияния PR, если правила защиты разрешают её удаление. Результаты первого анализа CodeQL появляются в **Security → Code scanning** после выполнения GitHub Actions.
+Выберите **одну** команду. Видимость нужно указать явно. Для приватного проекта нужен GitHub Pro.
 
-После прерывания выполните `./scripts/new-repo --resume my-project`. Режим продолжения проверяет происхождение репозитория перед настройкой. Он также подходит для публичного репозитория, созданного кнопкой **Use this template** из того же шаблона.
+| Репозиторий | Создать из [шаблона](https://github.com/kettarry/repository-template) | Продолжить настройку |
+| --- | --- | --- |
+| Публичный | `./scripts/new-repo --public my-project` | `./scripts/new-repo --resume my-project` |
+| Приватный | `./scripts/new-repo --private my-project` | `./scripts/new-repo --resume-private my-project` |
 
-Для приватного проекта можно скопировать файлы кнопкой **Use this template** и выбрать **Private**. Доступность защиты ветки и функций анализа зависит от плана и типа владельца. [Возможности CodeQL](https://docs.github.com/en/code-security/code-scanning/enabling-code-scanning/configuring-default-setup-for-code-scanning) · [Доступность rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+Скрипт сверяет владельца, шаблон, видимость и ветку. Продолжить можно только на исходном коммите шаблона без сторонних правил защиты. После сбоя или создания через **Use this template** используйте команду продолжения. Она не создаёт новый проект и не меняет видимость. Для других репозиториев она не подходит.
+
+Оба режима защищают `main`, включают оповещения Dependabot и обновления безопасности, [запрещают изменение и удаление тегов `v*`](scripts/release-tags.json). Прикрепите все файлы к черновику релиза: после публикации заменить их нельзя. Публичный режим также включает приватные сообщения об уязвимостях, поиск секретов с защитой при отправке и CodeQL. Результаты анализа появятся в **Security → Code scanning**.
 
 ## Защита main
 
 Общие правила хранятся в [main-ruleset.json](scripts/main-ruleset.json). Изменения проходят через pull request. Перед слиянием ветка должна быть актуальна, обсуждения закрыты, обязательные проверки GitHub Actions успешны. Удаление `main` и force push запрещены. Владелец может слить свой PR без второго участника. Список обхода пуст.
 
-[Отдельное правило](scripts/owner-merge.json) разрешает обновлять `main` только `@kettarry` через PR. Обязательные проверки CI действуют и для владельца. В шаблоне `.github/CODEOWNERS` назначает `@kettarry` владельцем всех файлов. `new-repo` проверяет этот файл, [оставляет только squash, включает удаление веток после слияния и отключает автослияние](scripts/merge-settings.json). Оба режима останавливаются, если остался `merge-shared-ci.yml`. Удалите его через PR перед повторным запуском.
+[Отдельное правило](scripts/owner-merge.json) разрешает обновлять `main` только `@kettarry` через PR. Обязательные проверки CI действуют и для владельца. В шаблоне `.github/CODEOWNERS` назначает `@kettarry` владельцем всех файлов. `new-repo` проверяет этот файл, [оставляет только squash, включает удаление веток после слияния и отключает автослияние](scripts/merge-settings.json). Оба режима останавливаются, если остался `merge-shared-ci.yml`. Для существующих проектов удалите его через PR и настройте защиту отдельно.
 
 У новых проектов обязательная проверка называется `CI gate`. У `phonoteka` ту же роль выполняют три существующие проверки — `Go`, `Git history` и `Go vulnerabilities`.
 
