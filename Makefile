@@ -6,3 +6,4 @@ ci:
 	bash -n actions/ci/check.sh
 	bash scripts/sync-main --check-spec
 	bash tests/bootstrap.sh
+	python3 tests/test_scope.py

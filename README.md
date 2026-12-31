@@ -46,6 +46,8 @@ GitHub applies rules per repository. For a public project, run `./scripts/sync-m
 
 ## CI
 
-The template runs a [shared action](actions/ci/action.yml) on Linux for PRs and pushes to `main`. The workflow pins the action to a commit SHA. It runs actionlint, scans Git history with Gitleaks and calls `make ci`. Add your build and tests to that target.
+The [shared action](https://github.com/kettarry/.github/tree/main/actions/ci) checks workflows and scans Git history on every PR and push to `main`. For a [known lightweight diff](https://github.com/kettarry/.github/blob/main/actions/ci/scope.py) (READMEs, documentation, images or repository metadata), it checks whitespace without running `make ci`. Code, mixed changes, unknown paths, missing history, tags and manual runs get full checks. Local `make ci` still runs everything.
+
+Keep `fetch-depth: 0`. For extra builds, expose the action’s `docs_only` output on the CI job and use `needs: ci` with `if: needs.ci.outputs.docs_only != 'true'` on the build job. Never filter the required workflow itself. A documentation edit needs no version bump or release.
 
 Dependabot opens PRs for GitHub Actions updates. These follow the same owner-only squash policy.

@@ -1,11 +1,34 @@
 name: Project CI
-description: Validate GitHub workflows, scan Git history for secrets and run project checks.
+description: Check workflows and history, then run project CI when needed.
+inputs:
+  classify-only:
+    description: Only compute the scope for a separate build job.
+    default: 'false'
+outputs:
+  docs_only:
+    description: True only for a verified lightweight diff.
+    value: ${{ steps.scope.outputs.docs_only }}
 runs:
   using: composite
   steps:
     - name: Validate workflows and scan Git history
+      if: inputs.classify-only != 'true'
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/check.sh"
+    - name: Determine change scope
+      id: scope
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: python3 "$GITHUB_ACTION_PATH/scope.py" >> "$GITHUB_OUTPUT"
+    - name: Check documentation whitespace
+      if: inputs.classify-only != 'true' && steps.scope.outputs.docs_only == 'true'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+      run: git diff --check "$BASE_SHA" "$GITHUB_SHA" --
     - name: Run project checks
+      if: inputs.classify-only != 'true' && steps.scope.outputs.docs_only != 'true'
       shell: bash
       run: make ci
