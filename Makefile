@@ -5,3 +5,4 @@ ci:
 	bash -n scripts/sync-main
 	bash -n actions/ci/check.sh
 	bash scripts/sync-main --check-spec
+	bash tests/bootstrap.sh
