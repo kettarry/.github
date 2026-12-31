@@ -32,6 +32,10 @@ case "$*" in
   */branches/main) echo '{"protected":false}' ;;
   */actions/workflows/*) if [[ -f $sandbox/dispatch ]]; then echo '{"total_count":1}'; else echo '{"total_count":0}'; fi ;;
   */rulesets/*)
+    if [[ ${scenario:-} == late-conflict && $1 == */1 && $(grep -c '/rulesets/1$' "$sandbox/calls") == 3 ]]; then
+      : > "$sandbox/late-conflict"
+      scenario=incompatible
+    fi
     if [[ ${scenario:-} == incompatible && $1 == */1 ]]; then
       jq '(.rules[] | select(.type == "pull_request") | .parameters.allowed_merge_methods)=["merge"]' < "$sandbox/1.json"
     else cat "$sandbox/${1##*/}.json"; fi ;;

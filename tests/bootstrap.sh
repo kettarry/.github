@@ -31,11 +31,12 @@ for name in kettarry-owner-merge kettarry-managed-main kettarry-release-tags; do
 done
 
 # Existing managed rules must not mask a classic rule or exclude squash.
-for scenario in classic incompatible; do
+for scenario in classic incompatible late-conflict; do
   : > "$sandbox/calls"
   if scenario=$scenario bash scripts/new-repo --resume-private sample; then exit 1; fi
   if grep -q 'method ' "$sandbox/calls"; then exit 1; fi
 done
+[[ -f $sandbox/late-conflict ]]
 # Retrying never creates another repository or another ruleset.
 : > "$sandbox/calls"
 bash scripts/new-repo --resume-private sample

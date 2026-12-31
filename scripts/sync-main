@@ -57,11 +57,16 @@ required=$(jq -ce '.rules[] | select(.type == "required_status_checks") | .param
 # GitHub may add default fields or reorder rules/checks. Compare declared fields,
 # including empty bypass lists, while ignoring server-generated keys.
 matches_spec() {
-  jq -e --argjson wanted "$spec" '
+  jq -e --argjson wanted "$spec" --argjson onboard "$onboard" '
     def ordered:
       .rules |= sort_by(.type) |
       (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |= sort_by(.context);
     ordered as $actual | ($wanted | ordered) as $spec |
+    # GitHub can add constraints not declared in the shared spec. Check
+    # compatibility on every onboarding read, including final verification.
+    ($onboard == false or all($actual.rules[] | select(.type == "pull_request") | .parameters;
+      ((.allowed_merge_methods // ["squash"]) | index("squash") != null) and
+      ((.required_reviewers // []) == []))) and
     all($spec | paths(type != "object"); . as $p |
       ($spec | getpath($p)) as $v | ($actual | getpath($p)) as $a |
       if ($v | type) == "array" then ($a | type) == "array" and ($v | length) == ($a | length)
@@ -93,12 +98,6 @@ inspect_rules() {
     *) fail "Multiple '$ruleset_name' rulesets in $full_name. Inspect the repository settings." ;;
   esac
   [[ $onboard == true ]] || return 0
-  if [[ $count == 1 ]]; then
-    jq -e 'all(.rules[] | select(.type == "pull_request") | .parameters;
-      ((.allowed_merge_methods // ["squash"]) | index("squash") != null) and
-      ((.required_reviewers // []) == []))' <<< "$rule" >/dev/null ||
-      fail "Existing review or merge restrictions conflict with owner-only squash."
-  fi
   jq -e '([.[].name] | unique | length) == length and
     all(.[]; .name == "kettarry-managed-main" or .name == "kettarry-owner-merge" or .name == "kettarry-release-tags")' \
     <<< "$rulesets" >/dev/null || fail "Unexpected repository rules. Inspect $full_name before retrying."
