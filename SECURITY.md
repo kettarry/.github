@@ -1,5 +1,7 @@
-# Сообщить об уязвимости
+# Reporting a vulnerability
 
-Откройте вкладку **Security** в репозитории затронутого проекта и выберите **Report a vulnerability**. Укажите версию или коммит, условия возникновения проблемы и её последствия. Удалите токены, пароли и личные данные из приложенных примеров.
+**English** · [Русский](https://github.com/kettarry/.github/blob/main/SECURITY.ru.md)
 
-Если кнопка недоступна, попросите приватный канал связи в issue этого проекта. Технические подробности передайте приватно.
+In the affected project’s repository, open **Security** and select **Report a vulnerability**. Include the version or commit, when the problem occurs, and its impact. Remove tokens, passwords, and personal data from any examples you attach.
+
+If the button is unavailable, open an issue in that project only to ask for a private way to get in touch. Share technical details in private.

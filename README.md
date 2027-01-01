@@ -32,6 +32,38 @@ Both modes check the owner, template, visibility and branch before configuration
 
 Both protect `main`, enable Dependabot alerts and security updates, and [block changes and deletion of `v*` tags](scripts/release-tags.json). Releases are immutable: attach all files to the draft before publishing. Public setup also enables private vulnerability reporting, secret scanning with push protection and CodeQL default setup. Check **Security → Code scanning** for the first results.
 
+### Set the description and topics
+
+For a new project, pass a category, a short description and at least one search
+topic together. Replace the sample values with terms that fit the project.
+
+```sh
+./scripts/new-repo --public my-project --category gaming \
+  --description 'Track campaign progress in a game overlay.' \
+  --topic overlay --topic windows
+```
+
+Choose one `topic` from the [profile registry](https://github.com/kettarry/kettarry/blob/main/categories.json)
+as `--category`. The script adds it to Topics. Use `--topic` for other search
+terms, not a second category. Check how similar projects describe the task,
+audience, ecosystem and supported platforms. For public projects, write the
+description in English: say what the tool does and who it helps. Never put
+sensitive information in topics, even for private projects.
+
+The same options work with `--private`, `--resume` and `--resume-private`.
+Without them, setup leaves the description and topics alone. With them, the
+script checks the registry before creation. It preserves existing topics (20
+unique topics total), refuses a conflicting description or category, and reads
+back both fields after setup. Avoid editing these fields during setup: GitHub
+replaces the full topic list without an atomic conflict check.
+If setup is interrupted, rerun the matching
+resume command **with the same options** while the initial commit is untouched.
+
+Open the printed [repository view](https://github.com/repos) filter and check
+the project after indexing. Public projects appear on the profile after the
+[catalog update](https://github.com/kettarry/kettarry/blob/main/CONTRIBUTING.md#adding-a-project)
+is merged. Private projects stay out of the public catalog.
+
 <a name="защита-main"></a>
 
 ## Protect main

@@ -52,6 +52,7 @@ mkdir "$sandbox/public"
 sandbox=$sandbox/public
 bash scripts/new-repo --public sample
 grep -q 'generate .*private=false' "$sandbox/calls"
+if grep -Eq 'categories.json|/topics' "$sandbox/calls"; then exit 1; fi
 grep -q 'secret_scanning_push_protection' "$sandbox/calls"
 grep -q 'PATCH .*code-scanning/default-setup .*state=configured' "$sandbox/calls"
 grep -q 'PUT repos/kettarry/sample/private-vulnerability-reporting' "$sandbox/calls"
@@ -61,3 +62,63 @@ if grep -q 'method POST' "$sandbox/calls"; then exit 1; fi
 : > "$sandbox/calls"
 if bash scripts/new-repo --resume-private sample; then exit 1; fi
 if grep -q 'method ' "$sandbox/calls"; then exit 1; fi
+
+# Invalid discovery settings must fail before any mutation.
+reject_without_writes() {
+  : > "$sandbox/calls"
+  if bash scripts/new-repo "$@"; then exit 1; fi
+  if grep -q 'method ' "$sandbox/calls"; then exit 1; fi
+}
+opts=(--category gaming --description 'Test "overlay" & tools' --topic overlay --topic windows)
+reject_without_writes --public sample --category gaming
+reject_without_writes --public sample --category missing --description Test --topic overlay
+reject_without_writes --public sample --category gaming --description '   ' --topic overlay
+reject_without_writes --public sample "${opts[@]}" --topic Bad.Tag
+reject_without_writes --public sample "${opts[@]}" --topic demo-tag
+reject_without_writes --public sample "${opts[@]}" --topic gaming
+reject_without_writes --public sample "${opts[@]}" --category gaming
+reject_without_writes --public sample "${opts[@]}" --description Again
+reject_without_writes --public sample "${opts[@]}" --topic
+reject_without_writes --private sample "${opts[@]}" --topic "$(printf '%051d' 1)"
+reject_without_writes --public sample --category gaming --description $'bad\xe2\x80\xa8text' --topic overlay
+reject_without_writes --public sample --category gaming --description $'bad\xe2\x80\xa9text' --topic overlay
+scenario=nested reject_without_writes --public sample "${opts[@]}"
+scenario=duplicate reject_without_writes --public sample "${opts[@]}"
+scenario=broken reject_without_writes --public sample "${opts[@]}"
+scenario=unavailable reject_without_writes --public sample "${opts[@]}"
+many=()
+for i in {1..20}; do many+=(--topic "tag-$i"); done
+reject_without_writes --public sample "${opts[@]}" "${many[@]}"
+
+for test_visibility in public private; do
+  sandbox="$test_root/discovery-$test_visibility"
+  mkdir "$sandbox"
+  retry=--resume
+  if [[ $test_visibility == private ]]; then retry=--resume-private; fi
+  if scenario=failed-ci bash scripts/new-repo "$retry" sample "${opts[@]}" 2>"$sandbox/error"; then exit 1; fi
+  grep -q 'CI failed .*--category, --description and all --topic' "$sandbox/error"
+  [[ ! -e $sandbox/description && ! -e $sandbox/updated ]]
+  bash scripts/new-repo "--$test_visibility" sample "${opts[@]}" --topic overlay
+  grep -q 'generate ' "$sandbox/calls"
+  [[ $(<"$sandbox/description") == 'Test "overlay" & tools' ]]
+  jq -e '(.names | sort) == ["existing","gaming","overlay","windows"]' "$sandbox/topics" >/dev/null
+  : > "$sandbox/calls"
+  bash scripts/new-repo "$retry" sample "${opts[@]}"
+  if grep -Eq 'method POST|PUT .*/topics|"description"' "$sandbox/calls"; then exit 1; fi
+  bash scripts/new-repo "$retry" sample "${opts[@]}" --topic controller
+  jq -e '.names | index("controller") != null' "$sandbox/topics" >/dev/null
+  reject_without_writes "$retry" sample --description Other --category gaming --topic overlay
+  reject_without_writes "$retry" sample --description 'Test "overlay" & tools' --category demo-tag --topic overlay
+  # Every additional topic uses two arguments. Five existing plus sixteen exceed the limit.
+  reject_without_writes "$retry" sample "${opts[@]}" "${many[@]:0:32}"
+  rm "$sandbox/updated"
+  if scenario=bad-readback bash scripts/new-repo "$retry" sample "${opts[@]}" --topic display; then exit 1; fi
+  [[ -f $sandbox/updated ]]
+  bash scripts/new-repo "$retry" sample "${opts[@]}" --topic display
+done
+
+# A user adds a topic while setup is updating the description.
+sandbox="$test_root/concurrent"
+mkdir "$sandbox"
+if scenario=concurrent bash scripts/new-repo --private sample "${opts[@]}"; then exit 1; fi
+[[ -f $sandbox/description && ! -f $sandbox/updated ]]

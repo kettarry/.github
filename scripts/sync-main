@@ -134,7 +134,7 @@ if [[ $onboard == true ]]; then
   fi
 fi
 retry="Fix or rerun CI, then retry sync-main ${confirmed_id:+--update $confirmed_id }$name."
-if [[ $onboard == true ]]; then retry="Rerun the matching new-repo resume command after fixing CI."; fi
+if [[ $onboard == true ]]; then retry="After fixing CI, rerun the matching new-repo resume command. If supplied, repeat the original --category, --description and all --topic options."; fi
 for ((attempt=1; attempt<=61; attempt++)); do
   sha=$(main_sha)
   [[ $onboard == false || $sha == "${initial_sha:-}" ]] || fail "main changed during onboarding."

@@ -3,8 +3,8 @@
 set -euo pipefail
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { fail "Usage: new-repo (--public|--private|--resume|--resume-private) NAME"; }
-[[ $# == 2 ]] || usage
+usage() { fail "Usage: new-repo (--public|--private|--resume|--resume-private) NAME [--category KEY --description TEXT --topic TAG [--topic TAG ...]]"; }
+[[ $# -ge 2 ]] || usage
 visibility=public
 private=false
 resume=--resume
@@ -32,6 +32,100 @@ command -v jq >/dev/null || fail "jq is required."
 [[ -x $script_dir/sync-main && -r $script_dir/main-ruleset.json ]] || fail "Keep new-repo, sync-main and main-ruleset.json together."
 api() { gh api --hostname github.com "$@"; }
 
+# Optional discovery metadata is all-or-nothing. The two-argument path stays offline
+# with respect to the profile registry, including during recovery.
+shift 2
+category=''
+description=''
+topics=()
+retry_hint="new-repo $resume $name"
+metadata=false
+if (( $# )); then
+  metadata=true
+  retry_hint+=" with the original --category, --description and all --topic options"
+  while (( $# )); do
+    [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
+    case $1 in
+      --category) [[ -z $category ]] || usage; category=$2 ;;
+      --description) [[ -z $description ]] || usage; description=$2 ;;
+      --topic) [[ $2 != -* ]] || usage; topics+=("$2") ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [[ -n $category && -n $description && ${#topics[@]} -gt 0 ]] || usage
+  jq -en --arg text "$description" '
+    ($text | length <= 350 and test("\\S") and (test("[[:cntrl:]\u2028\u2029]") | not))
+  ' >/dev/null || fail 'Use a single-line description of up to 350 characters.'
+fi
+
+validate_topics() {
+  local registry
+  registry=$(api -H 'Accept: application/vnd.github.raw+json' 'repos/kettarry/kettarry/contents/categories.json?ref=main') ||
+    fail 'Cannot read the profile category registry.'
+  # Treat the registry as data only. Require a single valid and unambiguous list.
+  jq --stream -es '
+    map(select(length == 2)) |
+    all(.[]; (.[0] | length == 2) and (.[1] | type == "string")) and
+    (map(.[0]) | length == (unique | length))
+  ' \
+    <<< "$registry" >/dev/null || fail 'Malformed or duplicate profile category field.'
+  categories=$(jq -ces '
+    select(length == 1) | .[0] | select(type == "array" and length > 0) |
+    select(all(.[]; keys == ["title","topic"] and
+      (.topic | test("\\A[a-z0-9][a-z0-9-]{0,49}\\z")) and
+      (.title | test("\\A[A-Za-z0-9][A-Za-z0-9&+/-]*(?: [A-Za-z0-9&+/-]+)*\\z")))) |
+    select(length == (unique_by(.topic) | length) and length == (unique_by(.title) | length)) |
+    map(.topic)
+  ' <<< "$registry") || fail 'Invalid profile category registry.'
+  requested=$(jq -nce --arg key "$category" --argjson keys "$categories" --args '
+    $ARGS.positional | unique |
+    select(($keys | index($key)) != null and length > 0 and length < 20) |
+    select(all(.[]; . as $tag | test("\\A[a-z0-9][a-z0-9-]{0,49}\\z") and ($keys | index($tag)) == null)) |
+    . + [$key] | sort
+  ' "${topics[@]}") || fail 'Choose one registered category and 1 to 19 other topics (lowercase, digits and hyphens).'
+}
+
+read_topics() {
+  api "$repo/topics" | jq -ce '.names | select(type == "array" and all(.[]; type == "string")) | sort'
+}
+
+# Read again before writing so retries preserve matching metadata and extra topics.
+metadata_step() {
+  local current existing combined latest payload
+  current=$(api "$repo")
+  jq -e --arg full "$full_name" --arg vis "$visibility" --arg text "$description" --argjson original "$identity" '
+    (.id | type == "number") and .id == $original.id and .full_name == $full and
+    .visibility == $vis and .archived == false and has("description") and
+    (.description == null or .description == "" or .description == $text)
+  ' <<< "$current" >/dev/null || fail 'Repository identity or description conflicts with the request.'
+  existing=$(read_topics)
+  combined=$(jq -ce --argjson added "$requested" --argjson keys "$categories" --arg key "$category" '
+    (. + $added | unique) | select(length <= 20) |
+    select(all(.[]; . as $tag | $tag == $key or ($keys | index($tag)) == null))
+  ' <<< "$existing") || fail 'Existing topics conflict with the category or exceed the 20-topic limit.'
+  if [[ $1 == apply ]]; then
+    if ! jq -e --arg text "$description" '.description == $text' <<< "$current" >/dev/null; then
+      payload=$(jq -n --arg text "$description" '{description:$text}')
+      api "$repo" | jq -e --argjson before "$current" '
+        .id == $before.id and .visibility == $before.visibility and has("description") and
+        .description == $before.description' >/dev/null || fail 'Description changed during setup. Review before retrying.'
+      api --method PATCH "$repo" --input - --silent <<< "$payload"
+    fi
+    if [[ $existing != "$combined" ]]; then
+      # GitHub replaces the entire list and offers no atomic conditional PUT here.
+      payload=$(jq -n --argjson names "$combined" '{names:$names}')
+      latest=$(read_topics)
+      [[ $latest == "$existing" ]] || fail 'Topics changed during setup. Review before retrying.'
+      api --method PUT "$repo/topics" --input - --silent <<< "$payload"
+    fi
+    api "$repo" | jq -e --arg text "$description" '.description == $text' >/dev/null || fail 'Description verification failed.'
+    api "$repo/topics" | jq -e --argjson expected "$combined" '(.names | sort) == $expected' >/dev/null ||
+      fail 'Topics verification failed.'
+    printf 'Verified description and topics. Check https://github.com/repos?q=owner%%3Akettarry+topic%%3A%s\n' "$category"
+  fi
+}
+
 bash "$script_dir/check-merge-policy"
 settings=$(<"$script_dir/merge-settings.json")
 owner_spec=$(<"$script_dir/owner-merge.json")
@@ -48,6 +142,7 @@ api user | jq -e --arg owner "$owner" --argjson policy "$owner_spec" --arg visib
   .login == $owner and .id == $policy.bypass_actors[0].actor_id and
   ($visibility == "public" or .plan.name == "pro")' >/dev/null ||
   fail "Verify the active GitHub account and private ruleset eligibility before setup."
+if [[ $metadata == true ]]; then validate_topics; fi
 if [[ $mode != "$resume" ]]; then
   check_files "repos/$template"
   # The generate endpoint rejects an existing name. Never switch to resume implicitly.
@@ -63,11 +158,12 @@ jq -e --arg name "$full_name" --arg template "$template" --arg vis "$visibility"
 
 for ((attempt=1; attempt<=20; attempt++)); do
   if api "$repo/git/ref/heads/main" --silent 2>/dev/null; then break; fi
-  [[ $attempt != 20 ]] || fail "main is not ready. Retry with: new-repo $resume $name"
+  [[ $attempt != 20 ]] || fail "main is not ready. Retry with: $retry_hint"
   sleep 3
 done
 
 check_files "$repo"
+if [[ $metadata == true && $mode == "$resume" ]]; then metadata_step check; fi
 
 "$script_dir/sync-main" "--onboard-$visibility" "$name"
 
@@ -99,6 +195,7 @@ api "$repo/automated-security-fixes" | jq -e '.enabled == true and .paused != tr
 api "$repo/immutable-releases" | jq -e '.enabled == true' >/dev/null
 api "$repo" | jq -e --argjson settings "$settings" 'contains($settings)' >/dev/null
 if [[ $visibility == private ]]; then
+  if [[ $metadata == true ]]; then metadata_step apply; fi
   printf 'Configured private repository https://github.com/%s (protected main, tags, releases and Dependabot).\n' "$full_name"
   exit 0
 fi
@@ -135,6 +232,7 @@ for ((attempt=1; attempt<=30; attempt++)); do
   [[ $state != configured ]] || break
   [[ $attempt == 30 ]] || sleep 5
 done
-[[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: new-repo $resume $name"
+[[ $state == configured ]] || fail "CodeQL setup has not finished. Retry with: $retry_hint"
 
+if [[ $metadata == true ]]; then metadata_step apply; fi
 printf 'Configured https://github.com/%s (protected main, owner-only squash, security features and CodeQL).\n' "$full_name"
