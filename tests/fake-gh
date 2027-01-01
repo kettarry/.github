@@ -36,6 +36,13 @@ case "$*" in
     jq --argjson n "$n" '. + {id:$n}' <<< "$body" > "$sandbox/$n.json"
     cat "$sandbox/$n.json" ;;
   --method\ POST*/dispatches*) touch "$sandbox/dispatch" ;;
+  '--method PUT repos/kettarry/sample/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors --silent')
+    [[ $test_visibility == public && ${scenario:-} != fork-denied ]] || exit 1
+    touch "$sandbox/fork-approval" ;;
+  repos/kettarry/sample/actions/permissions/fork-pr-contributor-approval)
+    [[ $test_visibility == public && -f $sandbox/fork-approval ]] || exit 1
+    if [[ ${scenario:-} == fork-mismatch ]]; then echo '{"approval_policy":"first_time_contributors"}'
+    else echo '{"approval_policy":"all_external_contributors"}'; fi ;;
   --method\ PATCH*code-scanning*state=configured*) touch "$sandbox/codeql" ;;
   --method\ PATCH*)
     payload=$(cat)
