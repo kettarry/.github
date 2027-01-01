@@ -13,6 +13,7 @@ case "$*" in
   *repos/kettarry/kettarry/contents/categories.json\?ref=main)
     case ${scenario:-} in
       unavailable) exit 1 ;;
+      duplicate) echo '[{"topic":"lost","topic":"gaming","title":"Gaming"}]' ;;
       broken) echo '[{"topic":"gaming","title":"Games"},{"topic":"gaming","title":"Games"}]' ;;
       *) echo '[{"topic":"gaming","title":"Gaming"},{"topic":"demo-tag","title":"Demo"}]' ;;
     esac ;;

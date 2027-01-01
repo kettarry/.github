@@ -80,6 +80,7 @@ reject_without_writes --public sample "${opts[@]}" --category gaming
 reject_without_writes --public sample "${opts[@]}" --description Again
 reject_without_writes --public sample "${opts[@]}" --topic
 reject_without_writes --private sample "${opts[@]}" --topic "$(printf '%051d' 1)"
+scenario=duplicate reject_without_writes --public sample "${opts[@]}"
 scenario=broken reject_without_writes --public sample "${opts[@]}"
 scenario=unavailable reject_without_writes --public sample "${opts[@]}"
 many=()
@@ -102,7 +103,8 @@ for test_visibility in public private; do
   jq -e '.names | index("controller") != null' "$sandbox/topics" >/dev/null
   reject_without_writes "$retry" sample --description Other --category gaming --topic overlay
   reject_without_writes "$retry" sample --description 'Test "overlay" & tools' --category demo-tag --topic overlay
-  reject_without_writes "$retry" sample "${opts[@]}" "${many[@]:0:16}"
+  # Every additional topic uses two arguments. Five existing plus sixteen exceed the limit.
+  reject_without_writes "$retry" sample "${opts[@]}" "${many[@]:0:32}"
   rm "$sandbox/updated"
   if scenario=bad-readback bash scripts/new-repo "$retry" sample "${opts[@]}" --topic display; then exit 1; fi
   [[ -f $sandbox/updated ]]
