@@ -22,7 +22,7 @@ done
 bash scripts/new-repo --private sample
 [[ -f $sandbox/dispatch ]]
 grep -q 'generate .*private=true' "$sandbox/calls"
-if grep -Eq 'code-scanning|private-vulnerability-reporting|secret_scanning' "$sandbox/calls"; then exit 1; fi
+if grep -Eq 'code-scanning|private-vulnerability-reporting|secret_scanning|fork-pr-contributor-approval' "$sandbox/calls"; then exit 1; fi
 for feature in vulnerability-alerts automated-security-fixes immutable-releases; do
   grep -q "PUT repos/kettarry/sample/$feature" "$sandbox/calls"
 done
@@ -40,6 +40,7 @@ done
 # Retrying never creates another repository or another ruleset.
 : > "$sandbox/calls"
 bash scripts/new-repo --resume-private sample
+if grep -q 'fork-pr-contributor-approval' "$sandbox/calls"; then exit 1; fi
 if grep -q 'method POST' "$sandbox/calls"; then exit 1; fi
 : > "$sandbox/calls"
 if bash scripts/new-repo --resume sample; then exit 1; fi
@@ -51,14 +52,22 @@ export test_visibility=public
 mkdir "$sandbox/public"
 sandbox=$sandbox/public
 bash scripts/new-repo --public sample
+[[ -f $sandbox/fork-approval ]] || { echo 'Missing public fork approval policy' >&2; exit 1; }
+grep -q 'github.com repos/kettarry/sample/actions/permissions/fork-pr-contributor-approval$' "$sandbox/calls"
 grep -q 'generate .*private=false' "$sandbox/calls"
 if grep -Eq 'categories.json|/topics' "$sandbox/calls"; then exit 1; fi
 grep -q 'secret_scanning_push_protection' "$sandbox/calls"
 grep -q 'PATCH .*code-scanning/default-setup .*state=configured' "$sandbox/calls"
 grep -q 'PUT repos/kettarry/sample/private-vulnerability-reporting' "$sandbox/calls"
+rm "$sandbox/fork-approval"
 : > "$sandbox/calls"
 bash scripts/new-repo --resume sample
+[[ -f $sandbox/fork-approval ]]
+grep -q 'github.com repos/kettarry/sample/actions/permissions/fork-pr-contributor-approval$' "$sandbox/calls"
 if grep -q 'method POST' "$sandbox/calls"; then exit 1; fi
+for failure in fork-denied fork-mismatch; do
+  if scenario=$failure bash scripts/new-repo --resume sample; then exit 1; fi
+done
 : > "$sandbox/calls"
 if bash scripts/new-repo --resume-private sample; then exit 1; fi
 if grep -q 'method ' "$sandbox/calls"; then exit 1; fi

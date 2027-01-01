@@ -32,6 +32,8 @@ Both modes check the owner, template, visibility and branch before configuration
 
 Both protect `main`, enable Dependabot alerts and security updates, and [block changes and deletion of `v*` tags](scripts/release-tags.json). Releases are immutable: attach all files to the draft before publishing. Public setup also enables private vulnerability reporting, secret scanning with push protection and CodeQL default setup. Check **Security → Code scanning** for the first results.
 
+For public repositories, `--public` and `--resume` set and verify **Require approval for all external contributors** in **Settings → Actions → General**. This applies to `pull_request` workflows from forks, even after an author's previous PR was merged. Approving a run does not grant write access or merge the PR. Copying the template alone does not apply this setting.
+
 ### Set the description and topics
 
 For a new project, pass a category, a short description and at least one search

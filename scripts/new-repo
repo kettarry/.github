@@ -167,6 +167,14 @@ if [[ $metadata == true && $mode == "$resume" ]]; then metadata_step check; fi
 
 "$script_dir/sync-main" "--onboard-$visibility" "$name"
 
+if [[ $visibility == public ]]; then
+  approval="$repo/actions/permissions/fork-pr-contributor-approval"
+  api --method PUT "$approval" -f approval_policy=all_external_contributors --silent ||
+    fail "Could not set fork PR workflow approval on $full_name. Retry with: $retry_hint"
+  api "$approval" | jq -e '.approval_policy == "all_external_contributors"' >/dev/null ||
+    fail "Could not verify fork PR workflow approval on $full_name. Retry with: $retry_hint"
+fi
+
 api --method PATCH "$repo" --input - --silent <<< "$settings"
 
 # Refuse to overwrite an existing policy with a different shape.
