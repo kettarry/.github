@@ -80,8 +80,8 @@ reject_without_writes --public sample "${opts[@]}" --category gaming
 reject_without_writes --public sample "${opts[@]}" --description Again
 reject_without_writes --public sample "${opts[@]}" --topic
 reject_without_writes --private sample "${opts[@]}" --topic "$(printf '%051d' 1)"
-reject_without_writes --public sample --category gaming --description $'bad\u2028text' --topic overlay
-reject_without_writes --public sample --category gaming --description $'bad\u2029text' --topic overlay
+reject_without_writes --public sample --category gaming --description $'bad\xe2\x80\xa8text' --topic overlay
+reject_without_writes --public sample --category gaming --description $'bad\xe2\x80\xa9text' --topic overlay
 scenario=nested reject_without_writes --public sample "${opts[@]}"
 scenario=duplicate reject_without_writes --public sample "${opts[@]}"
 scenario=broken reject_without_writes --public sample "${opts[@]}"
@@ -95,6 +95,9 @@ for test_visibility in public private; do
   mkdir "$sandbox"
   retry=--resume
   if [[ $test_visibility == private ]]; then retry=--resume-private; fi
+  if scenario=failed-ci bash scripts/new-repo "$retry" sample "${opts[@]}" 2>"$sandbox/error"; then exit 1; fi
+  grep -q 'CI failed .*--category, --description and all --topic' "$sandbox/error"
+  [[ ! -e $sandbox/description && ! -e $sandbox/updated ]]
   bash scripts/new-repo "--$test_visibility" sample "${opts[@]}" --topic overlay
   grep -q 'generate ' "$sandbox/calls"
   [[ $(<"$sandbox/description") == 'Test "overlay" & tools' ]]
