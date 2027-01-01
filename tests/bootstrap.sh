@@ -80,6 +80,9 @@ reject_without_writes --public sample "${opts[@]}" --category gaming
 reject_without_writes --public sample "${opts[@]}" --description Again
 reject_without_writes --public sample "${opts[@]}" --topic
 reject_without_writes --private sample "${opts[@]}" --topic "$(printf '%051d' 1)"
+reject_without_writes --public sample --category gaming --description $'bad\u2028text' --topic overlay
+reject_without_writes --public sample --category gaming --description $'bad\u2029text' --topic overlay
+scenario=nested reject_without_writes --public sample "${opts[@]}"
 scenario=duplicate reject_without_writes --public sample "${opts[@]}"
 scenario=broken reject_without_writes --public sample "${opts[@]}"
 scenario=unavailable reject_without_writes --public sample "${opts[@]}"
@@ -110,3 +113,9 @@ for test_visibility in public private; do
   [[ -f $sandbox/updated ]]
   bash scripts/new-repo "$retry" sample "${opts[@]}" --topic display
 done
+
+# A user adds a topic while setup is updating the description.
+sandbox="$test_root/concurrent"
+mkdir "$sandbox"
+if scenario=concurrent bash scripts/new-repo --private sample "${opts[@]}"; then exit 1; fi
+[[ -f $sandbox/description && ! -f $sandbox/updated ]]

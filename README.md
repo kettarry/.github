@@ -54,7 +54,9 @@ The same options work with `--private`, `--resume` and `--resume-private`.
 Without them, setup leaves the description and topics alone. With them, the
 script checks the registry before creation. It preserves existing topics (20
 unique topics total), refuses a conflicting description or category, and reads
-back both fields after setup. If setup is interrupted, rerun the matching
+back both fields after setup. Avoid editing these fields during setup: GitHub
+replaces the full topic list without an atomic conflict check.
+If setup is interrupted, rerun the matching
 resume command **with the same options** while the initial commit is untouched.
 
 Open the printed [repository view](https://github.com/repos) filter and check

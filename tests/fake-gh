@@ -13,12 +13,14 @@ case "$*" in
   *repos/kettarry/kettarry/contents/categories.json\?ref=main)
     case ${scenario:-} in
       unavailable) exit 1 ;;
+      nested) echo '[{"topic":["lost"],"topic":"gaming","title":"Gaming"}]' ;;
       duplicate) echo '[{"topic":"lost","topic":"gaming","title":"Gaming"}]' ;;
       broken) echo '[{"topic":"gaming","title":"Games"},{"topic":"gaming","title":"Games"}]' ;;
       *) echo '[{"topic":"gaming","title":"Gaming"},{"topic":"demo-tag","title":"Demo"}]' ;;
     esac ;;
   repos/kettarry/sample/topics)
-    if [[ ${scenario:-} == bad-readback && -f $sandbox/updated ]]; then echo '{"names":[]}'
+    if [[ ${scenario:-} == concurrent && -f $sandbox/description ]]; then echo '{"names":["existing","manual-tag"]}'
+    elif [[ ${scenario:-} == bad-readback && -f $sandbox/updated ]]; then echo '{"names":[]}'
     elif [[ -f $sandbox/topics ]]; then cat "$sandbox/topics"
     else echo '{"names":["existing"]}'; fi ;;
   --method\ PUT\ repos/kettarry/sample/topics\ --input\ -\ --silent)
@@ -47,7 +49,7 @@ case "$*" in
   repos/kettarry/sample)
     desc=''
     if [[ -f $sandbox/description ]]; then desc=$(<"$sandbox/description"); fi
-    jq -c --arg desc "$desc" --arg vis "$test_visibility" '. + {description:$desc,full_name:"kettarry/sample",template_repository:{full_name:"kettarry/repository-template"},visibility:$vis,default_branch:"main",archived:false,fork:false,security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' scripts/merge-settings.json ;;
+    jq -c --arg desc "$desc" --arg vis "$test_visibility" '. + {id:12345,description:$desc,full_name:"kettarry/sample",template_repository:{full_name:"kettarry/repository-template"},visibility:$vis,default_branch:"main",archived:false,fork:false,security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' scripts/merge-settings.json ;;
   */git/ref/heads/main*) echo '{"object":{"sha":"abc"}}' ;;
   */commits/abc) if [[ ${scenario:-} == old ]]; then echo '{"parents":[{}]}'; else echo '{"parents":[]}'; fi ;;
   */branches/main) echo '{"protected":false}' ;;
