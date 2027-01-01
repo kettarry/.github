@@ -10,6 +10,19 @@ case "$*" in
     jq -cn --argjson p "$protection" '{data:{repository:{defaultBranchRef:{name:"main",target:{oid:"abc"},branchProtectionRule:$p}}}}' ;;
   user) if [[ ${scenario:-} == free ]]; then echo '{"login":"kettarry","id":364132156,"plan":{"name":"free"}}'; exit; fi
     echo '{"login":"kettarry","id":364132156,"plan":{"name":"pro"}}' ;;
+  *repos/kettarry/kettarry/contents/categories.json\?ref=main)
+    case ${scenario:-} in
+      unavailable) exit 1 ;;
+      broken) echo '[{"topic":"gaming","title":"Games"},{"topic":"gaming","title":"Games"}]' ;;
+      *) echo '[{"topic":"gaming","title":"Gaming"},{"topic":"demo-tag","title":"Demo"}]' ;;
+    esac ;;
+  repos/kettarry/sample/topics)
+    if [[ ${scenario:-} == bad-readback && -f $sandbox/updated ]]; then echo '{"names":[]}'
+    elif [[ -f $sandbox/topics ]]; then cat "$sandbox/topics"
+    else echo '{"names":["existing"]}'; fi ;;
+  --method\ PUT\ repos/kettarry/sample/topics\ --input\ -\ --silent)
+    jq -ce 'select(.names|type == "array")' > "$sandbox/topics"
+    touch "$sandbox/updated" ;;
   *contents/.github/CODEOWNERS*) echo '* @kettarry' ;;
   *contents/.github/workflows*) echo '[{"name":"ci.yml"}]' ;;
   --method\ POST*generate*) : ;;
@@ -21,12 +34,19 @@ case "$*" in
     cat "$sandbox/$n.json" ;;
   --method\ POST*/dispatches*) touch "$sandbox/dispatch" ;;
   --method\ PATCH*code-scanning*state=configured*) touch "$sandbox/codeql" ;;
-  --method\ PATCH*) cat >> "$sandbox/calls" ;;
+  --method\ PATCH*)
+    payload=$(cat)
+    echo "$payload" >> "$sandbox/calls"
+    if jq -e 'has("description")' <<< "$payload" >/dev/null; then
+      jq -r '.description' <<< "$payload" > "$sandbox/description"
+    fi ;;
   --method\ PUT*/*) case $3 in
     */vulnerability-alerts|*/automated-security-fixes|*/immutable-releases|*/private-vulnerability-reporting) : ;;
     *) exit 2;; esac ;;
   repos/kettarry/sample)
-    jq -c --arg vis "$test_visibility" '. + {full_name:"kettarry/sample",template_repository:{full_name:"kettarry/repository-template"},visibility:$vis,default_branch:"main",archived:false,fork:false,security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' scripts/merge-settings.json ;;
+    desc=''
+    if [[ -f $sandbox/description ]]; then desc=$(<"$sandbox/description"); fi
+    jq -c --arg desc "$desc" --arg vis "$test_visibility" '. + {description:$desc,full_name:"kettarry/sample",template_repository:{full_name:"kettarry/repository-template"},visibility:$vis,default_branch:"main",archived:false,fork:false,security_and_analysis:{secret_scanning:{status:"enabled"},secret_scanning_push_protection:{status:"enabled"}}}' scripts/merge-settings.json ;;
   */git/ref/heads/main*) echo '{"object":{"sha":"abc"}}' ;;
   */commits/abc) if [[ ${scenario:-} == old ]]; then echo '{"parents":[{}]}'; else echo '{"parents":[]}'; fi ;;
   */branches/main) echo '{"protected":false}' ;;
